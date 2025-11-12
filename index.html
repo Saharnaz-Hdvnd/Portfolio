@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>S Reveal → Full Fill</title>
+    <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  </head>
+  <body>
+    <script>
+      // ===== SETTINGS =====
+      const IMG_PATH = "portrait.jpg";
+      const PIXEL_SIZE = 1;
+      const REVEAL_PER_FRAME = 1200;
+      const S_GROW_SPEED = 0.01;
+      const MAX_TRIES_PER_FRAME = 20000; // safety cap
+      const S_COVER_THRESHOLD = 1.6;     // when S is "big enough" to cover page
+      // ====================
+
+      let img, maskG;
+      let spots = [];              // all image pixel positions
+      let imgW, imgH;
+      let sScale = 0.1;
+      let visibleSpots = new Set();
+      let phase = 1;               // 1 = S-mask phase, 2 = free-fill phase
+
+      function preload() { img = loadImage(IMG_PATH); }
+
+      function setup() {
+        createCanvas(windowWidth, windowHeight);
+        background(0);
+
+        // fit image to ~90% of viewport height
+        const scaleTo = min(height * 0.9, img.height);
+        const scaleFactor = scaleTo / img.height;
+        imgW = floor(img.width * scaleFactor);
+        imgH = floor(img.height * scaleFactor);
+        img.resize(imgW, imgH);
+        img.loadPixels();
+
+        for (let y = 0; y < imgH; y += PIXEL_SIZE) {
+          for (let x = 0; x < imgW; x += PIXEL_SIZE) {
+            spots.push({ x, y });
+          }
+        }
+
+        maskG = createGraphics(width, height);
+        maskG.pixelDensity(1);
+      }
+
+      function draw() {
+        background(0);
+        const offsetX = width / 2 - imgW / 2;
+        const offsetY = height / 2 - imgH / 2;
+
+        // --- Phase switch: when S is large enough, go to free-fill
+        const baseSize = min(width, height) * 0.9; // canvas-based S size
+        const currentSize = baseSize * sScale;
+        if (phase === 1 && sScale >= S_COVER_THRESHOLD) phase = 2;
+
+        // --- Build S mask for phase 1
+        if (phase === 1) {
+          maskG.clear();
+          maskG.fill(255);
+          maskG.noStroke();
+          maskG.textAlign(CENTER, CENTER);
+          maskG.textSize(currentSize);
+          maskG.text("S", width / 2, height / 2 + currentSize * 0.05);
+          maskG.loadPixels();
+        }
+
+        // --- Reveal new pixels
+        let added = 0, tries = 0;
+        while (added < REVEAL_PER_FRAME &&
+               tries < MAX_TRIES_PER_FRAME &&
+               visibleSpots.size < spots.length) {
+          tries++;
+          const idx = int(random(spots.length));
+          if (visibleSpots.has(idx)) continue;
+
+          const s = spots[idx];
+          const px = offsetX + s.x;
+          const py = offsetY + s.y;
+          if (px < 0 || px >= width || py < 0 || py >= height) continue;
+
+          if (phase === 1) {
+            // only show if inside current S
+            const midx = 4 * (int(px) + int(py) * width);
+            const alpha = maskG.pixels[midx + 3];
+            if (alpha <= 10) continue;
+          }
+          visibleSpots.add(idx);
+          added++;
+        }
+
+        // --- Draw all visible pixels
+        visibleSpots.forEach((i) => {
+          const s = spots[i];
+          const pidx = 4 * (int(s.x) + int(s.y) * img.width);
+          const r = img.pixels[pidx + 0], g = img.pixels[pidx + 1], b = img.pixels[pidx + 2];
+          const gray = (r + g + b) / 3;
+          noStroke(); fill(gray);
+          rect(offsetX + s.x, offsetY + s.y, PIXEL_SIZE, PIXEL_SIZE);
+        });
+
+        // --- Grow S during phase 1
+        if (phase === 1) sScale += S_GROW_SPEED;
+
+        // Done? (optional pause)
+        if (visibleSpots.size === spots.length) noLoop();
+      }
+
+      function mousePressed() {
+        // restart
+        visibleSpots.clear();
+        sScale = 0.1;
+        phase = 1;
+        loop();
+      }
+
+      function windowResized() {
+        resizeCanvas(windowWidth, windowHeight);
+        maskG = createGraphics(width, height);
+      }
+    </script>
+  </body>
+</html>
